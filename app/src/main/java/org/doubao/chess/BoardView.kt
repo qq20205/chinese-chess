@@ -23,6 +23,9 @@ class BoardView @JvmOverloads constructor(
     var game: ChessGame? = null
     var selected: Int = -1
     var hints: List<Int> = emptyList()
+    var mineDanger: BooleanArray = BooleanArray(90)
+    var theirDanger: BooleanArray = BooleanArray(90)
+    var risky: BooleanArray = BooleanArray(90)
     var onTap: ((Int) -> Unit)? = null
 
     private var cellPx = 0f
@@ -93,6 +96,21 @@ class BoardView @JvmOverloads constructor(
     private val toDot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#FF7A2F")
         style = Paint.Style.FILL
+    }
+    private val myDangerRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FF4D4D")
+        style = Paint.Style.STROKE
+    }
+    private val theirDangerRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#3DDC84")
+        style = Paint.Style.STROKE
+    }
+    private val riskyDot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FF4D4D")
+    }
+    private val riskyRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FF4D4D")
+        style = Paint.Style.STROKE
     }
     private val riverPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#9C7A52")
@@ -177,6 +195,17 @@ class BoardView @JvmOverloads constructor(
 
         val g = game ?: return
 
+        // 威胁标记：红圈＝我的子可能被吃；绿圈＝对方的子我能吃
+        myDangerRing.strokeWidth = maxOf(2f, cellPx * 0.03f)
+        theirDangerRing.strokeWidth = maxOf(2f, cellPx * 0.03f)
+        for (i in 0 until 90) {
+            if (g.pieceAt(i) == 0) continue
+            val cx = px(i % 9)
+            val cy = py(i / 9)
+            if (mineDanger[i]) canvas.drawCircle(cx, cy, cellPx * 0.5f, myDangerRing)
+            if (theirDanger[i]) canvas.drawCircle(cx, cy, cellPx * 0.5f, theirDangerRing)
+        }
+
         // 最后一步：起点圈 + 箭头 + 终点实心点
         val lm = g.lastMove()
         if (lm != null) {
@@ -197,15 +226,22 @@ class BoardView @JvmOverloads constructor(
             canvas.drawCircle(px(x), py(y), cellPx * 0.47f, selPaint)
         }
 
-        // 可走点
+        // 可走点：蓝色安全，红色＝走完会被吃
         for (m in hints) {
             val to = m % 90
             val x = to % 9
             val y = to / 9
+            val bad = risky[to]
             if (g.pieceAt(to) != 0) {
-                canvas.drawCircle(px(x), py(y), cellPx * 0.46f, hintRing)
+                val ring = if (bad) riskyRing else hintRing
+                ring.strokeWidth = maxOf(2.5f, cellPx * 0.04f)
+                canvas.drawCircle(px(x), py(y), cellPx * 0.46f, ring)
             } else {
-                canvas.drawCircle(px(x), py(y), cellPx * 0.11f, hintPaint)
+                canvas.drawCircle(
+                    px(x), py(y),
+                    if (bad) cellPx * 0.14f else cellPx * 0.11f,
+                    if (bad) riskyDot else hintPaint
+                )
             }
         }
     }

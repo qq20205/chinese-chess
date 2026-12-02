@@ -27,6 +27,10 @@ class MainActivity : Activity() {
     private var selected = -1
     private var hints: List<Int> = emptyList()
 
+    private val mineDanger = BooleanArray(90)
+    private val theirDanger = BooleanArray(90)
+    private val risky = BooleanArray(90)
+
     private val bg = "#12100E"
     private val card = "#1D1B18"
     private val accent = "#D9622B"
@@ -50,6 +54,7 @@ class MainActivity : Activity() {
 
         root.addView(buildHeader())
         root.addView(buildBoard())
+        root.addView(buildLegendRow())
         root.addView(buildHistoryRow())
         root.addView(buildFooter())
 
@@ -57,6 +62,7 @@ class MainActivity : Activity() {
         applyInsets(root)
         refreshHistoryText()
         updateStatus()
+        recomputeDanger()
     }
 
     private fun dp(v: Float): Int =
@@ -116,6 +122,18 @@ class MainActivity : Activity() {
         )
         boardView.onTap = { i -> onTapCell(i) }
         return boardView
+    }
+
+    private fun buildLegendRow(): View {
+        val row = LinearLayout(this)
+        row.setPadding(dp(16f), dp(4f), dp(16f), 0)
+        val t = TextView(this)
+        t.text = "红圈 = 我的子可能被吃   绿圈 = 对方的子我能吃   红点 = 这一步落地会被吃"
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+        t.setTextColor(Color.parseColor(muted))
+        t.setTextColor(Color.parseColor("#B0A79B"))
+        row.addView(t)
+        return row
     }
 
     private fun buildHistoryRow(): View {
@@ -199,6 +217,7 @@ class MainActivity : Activity() {
         if (p > 0) {
             selected = i
             hints = game.movesFor(i)
+            computeRisky()
             refreshBoard()
             updateStatus()
         } else {
@@ -207,7 +226,30 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun recomputeDanger() {
+        val g = ChessGame()
+        val attackedByOpp = g.attackedSquares(game.board, -1)
+        val attackedByMe = g.attackedSquares(game.board, 1)
+        for (i in 0 until 90) {
+            val v = game.board[i]
+            mineDanger[i] = v > 0 && attackedByOpp[i]
+            theirDanger[i] = v < 0 && attackedByMe[i]
+        }
+        boardView.mineDanger = mineDanger
+        boardView.theirDanger = theirDanger
+        boardView.invalidate()
+    }
+
+    private fun computeRisky() {
+        val flags = ChessGame().riskyTargets(game.board, hints, 1)
+        flags.copyInto(risky)
+        boardView.risky = risky
+    }
+
     private fun clearSelection() {
+        risky.fill(false)
+        boardView.risky = risky
+
         selected = -1
         hints = emptyList()
         boardView.selected = -1
@@ -242,6 +284,7 @@ class MainActivity : Activity() {
         }
         refreshHistoryText()
         updateStatus()
+        recomputeDanger()
     }
 
     private fun refreshHistoryText() {
@@ -338,6 +381,7 @@ class MainActivity : Activity() {
         boardView.invalidate()
         refreshHistoryText()
         updateStatus()
+        recomputeDanger()
     }
 
     private fun undoMove() {
@@ -357,6 +401,7 @@ class MainActivity : Activity() {
         Sfx.play(Sfx.UNDO)
         refreshHistoryText()
         updateStatus()
+        recomputeDanger()
     }
 
     private fun showHint() {

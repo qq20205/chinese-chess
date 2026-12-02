@@ -248,6 +248,32 @@ class ChessGame {
         return false
     }
 
+    /** bySide 一方所有伪走法能打到的格子（用于威胁标记） */
+    fun attackedSquares(b: IntArray, bySide: Int): BooleanArray {
+        val hit = BooleanArray(90)
+        val moves = pseudoMoves(b, bySide)
+        for (m in moves) hit[m % 90] = true
+        return hit
+    }
+
+    /** 这批走法里，哪些落点走完后会立刻处在对方攻击范围内 */
+    fun riskyTargets(b: IntArray, moves: List<Int>, side: Int): BooleanArray {
+        val out = BooleanArray(90)
+        for (m in moves) {
+            val from = m / 90
+            val to = m % 90
+            val p = b[from]
+            val cap = b[to]
+            b[to] = p
+            b[from] = 0
+            val attacked = attackedSquares(b, -side)
+            if (attacked[to]) out[to] = true
+            b[from] = p
+            b[to] = cap
+        }
+        return out
+    }
+
     fun legalMoves(b: IntArray, side: Int): ArrayList<Int> {
         val pseudo = pseudoMoves(b, side)
         val ok = ArrayList<Int>(pseudo.size)
