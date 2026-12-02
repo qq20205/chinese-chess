@@ -13,7 +13,7 @@ object P {
     const val PAWN = 7
 }
 
-data class Move(val from: Int, val to: Int, val captured: Int = 0)
+data class Move(val from: Int, val to: Int, val captured: Int = 0, val piece: Int = 0, val note: String = "")
 
 class ChessGame {
 
@@ -295,9 +295,10 @@ class ChessGame {
         val to = m % 90
         val cap = board[to]
         val mover = board[from]
+        val note = notationFor(board, from, to, mover)
         board[to] = mover
         board[from] = 0
-        history.add(Move(from, to, cap))
+        history.add(Move(from, to, cap, mover, note))
         side = -side
 
         val oppKing = findKing(board, side)
@@ -326,7 +327,59 @@ class ChessGame {
 
     fun isCheckedNow(): Boolean = isChecked(board, side)
 
+    /** 中文记谱：炮二平五 / 马8进7 */
+    fun notationFor(b: IntArray, from: Int, to: Int, piece: Int): String {
+        if (piece == 0) return ""
+        val red = piece > 0
+        val type = abs(piece)
+        val fx = from % 9
+        val fy = from / 9
+        val tx = to % 9
+        val ty = to / 9
+
+        val name = if (red) NAMES_RED[type] else NAMES_BOLD[type]
+
+        // 同列同名子用 前/后 区分
+        val sameType = ArrayList<Int>()
+        for (y in 0..9) {
+            val v = b[idx(fx, y)]
+            if (v == piece) sameType.add(y)
+        }
+        val colLabel: String = if (sameType.size >= 2) {
+            val front = sameType.minOrNull() ?: fy
+            // 红方前 = y 更小；黑方前 = y 更大
+            val isFront = if (red) fy == front else fy == sameType.maxOrNull()
+            if (isFront) "前" else "后"
+        } else {
+            colName(fx, red)
+        }
+
+        val dir: String
+        val num: String
+        if (fy == ty) {
+            dir = "平"
+            num = colName(tx, red)
+        } else {
+            val forward = if (red) ty < fy else ty > fy
+            dir = if (forward) "进" else "退"
+            num = when (type) {
+                P.HORSE, P.ELEPHANT, P.ADVISOR -> colName(tx, red)
+                else -> stepsLabel(abs(ty - fy), red)
+            }
+        }
+        return name + colLabel + dir + num
+    }
+
+    private fun colName(x: Int, red: Boolean): String =
+        if (red) CN_NUM[9 - x] else (x + 1).toString()
+
+    private fun stepsLabel(n: Int, red: Boolean): String =
+        if (red) CN_NUM[n] else n.toString()
+
     companion object {
+        val NAMES_RED = arrayOf("", "帅", "仕", "相", "马", "车", "炮", "兵")
+        val NAMES_BOLD = arrayOf("", "将", "士", "象", "马", "车", "炮", "卒")
+        val CN_NUM = arrayOf("", "一", "二", "三", "四", "五", "六", "七", "八", "九")
         val DIR4 = arrayOf(intArrayOf(0, -1), intArrayOf(0, 1), intArrayOf(-1, 0), intArrayOf(1, 0))
         val DIAG4 = arrayOf(intArrayOf(-1, -1), intArrayOf(-1, 1), intArrayOf(1, -1), intArrayOf(1, 1))
         val HORSE_MOVES = arrayOf(

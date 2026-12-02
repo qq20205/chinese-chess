@@ -1,6 +1,7 @@
 package org.doubao.chess
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.graphics.Color
 import android.os.Bundle
 import android.util.TypedValue
@@ -17,6 +18,8 @@ class MainActivity : Activity() {
     private lateinit var boardView: BoardView
     private lateinit var statusText: TextView
     private lateinit var diffBtn: TextView
+    private lateinit var historyText: TextView
+    private lateinit var soundBtn: TextView
 
     private var thinking = false
     private var token = 0
@@ -36,6 +39,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.parseColor(bg)
 
         difficulty = getSharedPreferences("chess", MODE_PRIVATE).getInt("difficulty", 1)
+        Sfx.enabled = getSharedPreferences("chess", MODE_PRIVATE).getBoolean("sfx", true)
 
         game = ChessGame()
         game.reset()
@@ -46,10 +50,12 @@ class MainActivity : Activity() {
 
         root.addView(buildHeader())
         root.addView(buildBoard())
+        root.addView(buildHistoryRow())
         root.addView(buildFooter())
 
         setContentView(root)
         applyInsets(root)
+        refreshHistoryText()
         updateStatus()
     }
 
@@ -82,8 +88,22 @@ class MainActivity : Activity() {
         top.addView(col)
 
         diffBtn = pill("难度：普通", card, textColor)
+        diffBtn.text = "难度：" + when (difficulty) {
+            0 -> "简单"
+            2 -> "困难"
+            else -> "普通"
+        }
         diffBtn.setOnClickListener { cycleDifficulty() }
         top.addView(diffBtn)
+
+        soundBtn = pill(if (Sfx.enabled) "🔊" else "🔇", card, textColor)
+        val slp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        slp.leftMargin = dp(8f)
+        soundBtn.layoutParams = slp
+        soundBtn.setOnClickListener { toggleSound() }
+        top.addView(soundBtn)
 
         return top
     }
@@ -96,6 +116,27 @@ class MainActivity : Activity() {
         )
         boardView.onTap = { i -> onTapCell(i) }
         return boardView
+    }
+
+    private fun buildHistoryRow(): View {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.setPadding(dp(16f), dp(6f), dp(16f), 0)
+
+        historyText = TextView(this)
+        historyText.text = "红方先行"
+        historyText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        historyText.setTextColor(Color.parseColor(muted))
+        historyText.gravity = Gravity.CENTER_VERTICAL
+        historyText.setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+        historyText.background = Ui.rounded(card, 10f, this)
+        historyText.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        historyText.isClickable = true
+        historyText.setOnClickListener { showHistory() }
+        row.addView(historyText)
+        return row
     }
 
     private fun buildFooter(): View {
@@ -184,9 +225,59 @@ class MainActivity : Activity() {
         clearSelection()
         val over = game.makeMove(m)
         boardView.invalidate()
-        updateStatus()
+        afterMove()
         if (over) return
         aiTurn()
+    }
+
+    private fun afterMove() {
+        val m = game.lastMove()
+        if (m != null) {
+            when {
+                game.result != 0 -> Sfx.play(if (game.result == 1) Sfx.WIN else Sfx.LOSE)
+                m.captured != 0 -> Sfx.play(Sfx.CAPTURE)
+                game.isCheckedNow() -> Sfx.play(Sfx.CHECK)
+                else -> Sfx.play(Sfx.CLICK)
+            }
+        }
+        refreshHistoryText()
+        updateStatus()
+    }
+
+    private fun refreshHistoryText() {
+        val lm = game.lastMove()
+        historyText.text = if (lm == null) {
+            "红方先行"
+        } else {
+            "第 ${game.history.size} 步 · " + (if (lm.piece > 0) "红 " else "黑 ") + lm.note + "　（点开看棋谱）"
+        }
+    }
+
+    private fun showHistory() {
+        if (game.history.isEmpty()) {
+            Toast.makeText(this, "还没走过棋", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val sb = StringBuilder()
+        for ((i, m) in game.history.withIndex()) {
+            val who = if (m.piece > 0) "红" else "黑"
+            sb.append((i + 1).toString().padStart(2, ' ')).append(".  ")
+                .append(who).append("  ").append(m.note).append("\n")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("棋谱（${game.history.size} 步）")
+            .setMessage(sb.toString())
+            .setPositiveButton("好", null)
+            .show()
+    }
+
+    private fun toggleSound() {
+        Sfx.enabled = !Sfx.enabled
+        getSharedPreferences("chess", MODE_PRIVATE).edit()
+            .putBoolean("sfx", Sfx.enabled).apply()
+        soundBtn.text = if (Sfx.enabled) "🔊" else "🔇"
+        if (Sfx.enabled) Sfx.play(Sfx.CLICK)
+        Toast.makeText(this, if (Sfx.enabled) "音效已开" else "音效已关", Toast.LENGTH_SHORT).show()
     }
 
     private fun aiTurn() {
@@ -215,7 +306,7 @@ class MainActivity : Activity() {
                 if (mv >= 0) {
                     val over = game.makeMove(mv)
                     boardView.invalidate()
-                    updateStatus()
+                    afterMove()
                     if (over) return@runOnUiThread
                 } else {
                     updateStatus()
@@ -230,6 +321,7 @@ class MainActivity : Activity() {
         game.reset()
         clearSelection()
         boardView.invalidate()
+        refreshHistoryText()
         updateStatus()
     }
 
@@ -247,6 +339,8 @@ class MainActivity : Activity() {
         if (game.side == -1 && game.history.isNotEmpty()) game.undo()
         clearSelection()
         boardView.invalidate()
+        Sfx.play(Sfx.UNDO)
+        refreshHistoryText()
         updateStatus()
     }
 
