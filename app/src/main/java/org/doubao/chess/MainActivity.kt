@@ -249,8 +249,23 @@ class MainActivity : Activity() {
         historyText.text = if (lm == null) {
             "红方先行"
         } else {
-            "第 ${game.history.size} 步 · " + (if (lm.piece > 0) "红 " else "黑 ") + lm.note + "　（点开看棋谱）"
+            val who = if (lm.piece > 0) "红" else "黑"
+            val name = if (lm.piece > 0) {
+                ChessGame.NAMES_RED[Math.abs(lm.piece)]
+            } else {
+                ChessGame.NAMES_BOLD[Math.abs(lm.piece)]
+            }
+            "第 ${game.history.size} 步 · $who$name  " +
+                coordText(lm.from) + " → " + coordText(lm.to) +
+                "   （${lm.note}）"
         }
+    }
+
+    /** 玩家视角坐标：从左往右第几列，从下往上第几行 */
+    private fun coordText(i: Int): String {
+        val x = i % 9
+        val y = i / 9
+        return "第${x + 1}列第${10 - y}行"
     }
 
     private fun showHistory() {

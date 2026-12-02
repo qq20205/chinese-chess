@@ -4,11 +4,16 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
 
 class BoardView @JvmOverloads constructor(
     ctx: Context,
@@ -73,10 +78,21 @@ class BoardView @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeWidth = 2.5f
     }
-    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#66FF8A3D")
-        style = Paint.Style.STROKE
+    private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FF7A2F")
         strokeWidth = 2f
+    }
+    private val arrowFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FF7A2F")
+        style = Paint.Style.FILL
+    }
+    private val fromRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FF7A2F")
+        style = Paint.Style.STROKE
+    }
+    private val toDot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FF7A2F")
+        style = Paint.Style.FILL
     }
     private val riverPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#9C7A52")
@@ -161,11 +177,10 @@ class BoardView @JvmOverloads constructor(
 
         val g = game ?: return
 
-        // 最后一步标记
+        // 最后一步：起点圈 + 箭头 + 终点实心点
         val lm = g.lastMove()
         if (lm != null) {
-            corner(lm.from, canvas)
-            corner(lm.to, canvas)
+            lastMoveArrow(canvas, lm.from, lm.to)
         }
 
         // 棋子
@@ -195,23 +210,51 @@ class BoardView @JvmOverloads constructor(
         }
     }
 
-    private fun corner(i: Int, canvas: Canvas) {
-        val x = i % 9
-        val y = i / 9
-        val r = cellPx * 0.46f
-        val len = cellPx * 0.16f
-        val l = px(x) - r
-        val t = py(y) - r
-        val rr = px(x) + r
-        val b = py(y) + r
-        canvas.drawLine(l, t, l + len, t, markPaint)
-        canvas.drawLine(l, t, l, t + len, markPaint)
-        canvas.drawLine(rr, t, rr - len, t, markPaint)
-        canvas.drawLine(rr, t, rr, t + len, markPaint)
-        canvas.drawLine(l, b, l + len, b, markPaint)
-        canvas.drawLine(l, b, l, b - len, markPaint)
-        canvas.drawLine(rr, b, rr - len, b, markPaint)
-        canvas.drawLine(rr, b, rr, b - len, markPaint)
+    private fun lastMoveArrow(canvas: Canvas, from: Int, to: Int) {
+        val fx = from % 9
+        val fy = from / 9
+        val tx = to % 9
+        val ty = to / 9
+        val x1 = px(fx)
+        val y1 = py(fy)
+        val x2 = px(tx)
+        val y2 = py(ty)
+
+        // 起点：粗圈
+        fromRing.strokeWidth = maxOf(3f, cellPx * 0.055f)
+        canvas.drawCircle(x1, y1, cellPx * 0.42f, fromRing)
+
+        val dx = x2 - x1
+        val dy = y2 - y1
+        val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+        if (dist < 1f) return
+
+        // 线从圈边画到终点前一点，避免盖住棋子
+        val ux = dx / dist
+        val uy = dy / dist
+        val sx = x1 + ux * cellPx * 0.42f
+        val sy = y1 + uy * cellPx * 0.42f
+        val head = min(cellPx * 0.3f, dist * 0.55f)
+        val ex = x2 - ux * head * 0.85f
+        val ey = y2 - uy * head * 0.85f
+
+        arrowPaint.strokeWidth = maxOf(2f, cellPx * 0.045f)
+        canvas.drawLine(sx, sy, ex, ey, arrowPaint)
+
+        val ang = atan2(dy.toDouble(), dx.toDouble())
+        val p1x = (x2 - head * cos(ang - 0.45)).toFloat()
+        val p1y = (y2 - head * sin(ang - 0.45)).toFloat()
+        val p2x = (x2 - head * cos(ang + 0.45)).toFloat()
+        val p2y = (y2 - head * sin(ang + 0.45)).toFloat()
+        val path = Path()
+        path.moveTo(x2, y2)
+        path.lineTo(p1x, p1y)
+        path.lineTo(p2x, p2y)
+        path.close()
+        canvas.drawPath(path, arrowFill)
+
+        // 终点小实心点
+        canvas.drawCircle(x2, y2, cellPx * 0.1f, toDot)
     }
 
     private fun drawPiece(canvas: Canvas, x: Int, y: Int, v: Int) {
