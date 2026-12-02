@@ -374,7 +374,7 @@ class ChessGame {
         board[to] = mover
         board[from] = 0
         side = -side
-        history.add(Move(from, to, cap, mover, note, isChecked(board, side))
+        history.add(Move(from, to, cap, mover, note, isChecked(board, side)))
 
         val oppKing = findKing(board, side)
         if (oppKing < 0) {
