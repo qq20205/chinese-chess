@@ -1,0 +1,311 @@
+package org.doubao.chess
+
+import android.app.Activity
+import android.graphics.Color
+import android.os.Bundle
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+
+class MainActivity : Activity() {
+
+    private lateinit var game: ChessGame
+    private lateinit var boardView: BoardView
+    private lateinit var statusText: TextView
+    private lateinit var diffBtn: TextView
+
+    private var thinking = false
+    private var token = 0
+    private var difficulty = 1        // 0 简单 1 普通 2 困难
+    private var selected = -1
+    private var hints: List<Int> = emptyList()
+
+    private val bg = "#12100E"
+    private val card = "#1D1B18"
+    private val accent = "#D9622B"
+    private val textColor = "#F2EDE4"
+    private val muted = "#9C948A"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.parseColor(bg)
+        window.navigationBarColor = Color.parseColor(bg)
+
+        difficulty = getSharedPreferences("chess", MODE_PRIVATE).getInt("difficulty", 1)
+
+        game = ChessGame()
+        game.reset()
+
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.setBackgroundColor(Color.parseColor(bg))
+
+        root.addView(buildHeader())
+        root.addView(buildBoard())
+        root.addView(buildFooter())
+
+        setContentView(root)
+        applyInsets(root)
+        updateStatus()
+    }
+
+    private fun dp(v: Float): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
+
+    private fun buildHeader(): View {
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.gravity = Gravity.CENTER_VERTICAL
+        top.setPadding(dp(18f), dp(14f), dp(14f), dp(8f))
+
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+
+        val title = TextView(this)
+        title.text = "中国象棋"
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+        title.setTextColor(Color.parseColor(textColor))
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+        col.addView(title)
+
+        statusText = TextView(this)
+        statusText.text = "轮到你走（红方）"
+        statusText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        statusText.setTextColor(Color.parseColor(muted))
+        statusText.setPadding(0, dp(3f), 0, 0)
+        col.addView(statusText)
+        top.addView(col)
+
+        diffBtn = pill("难度：普通", card, textColor)
+        diffBtn.setOnClickListener { cycleDifficulty() }
+        top.addView(diffBtn)
+
+        return top
+    }
+
+    private fun buildBoard(): View {
+        boardView = BoardView(this)
+        boardView.game = game
+        boardView.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        )
+        boardView.onTap = { i -> onTapCell(i) }
+        return boardView
+    }
+
+    private fun buildFooter(): View {
+        val bottom = LinearLayout(this)
+        bottom.orientation = LinearLayout.HORIZONTAL
+        bottom.setPadding(dp(14f), dp(10f), dp(14f), dp(16f))
+
+        val newBtn = pill("新局", accent, "#FFFFFF")
+        newBtn.layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f)
+        newBtn.setOnClickListener { newGame() }
+        bottom.addView(newBtn)
+
+        val undoBtn = pill("悔棋", card, textColor)
+        val ulp = LinearLayout.LayoutParams(0, dp(44f), 1f)
+        ulp.leftMargin = dp(10f)
+        undoBtn.layoutParams = ulp
+        undoBtn.setOnClickListener { undoMove() }
+        bottom.addView(undoBtn)
+
+        val hintBtn = pill("提示", card, textColor)
+        val hlp = LinearLayout.LayoutParams(0, dp(44f), 1f)
+        hlp.leftMargin = dp(10f)
+        hintBtn.layoutParams = hlp
+        hintBtn.setOnClickListener { showHint() }
+        bottom.addView(hintBtn)
+
+        return bottom
+    }
+
+    private fun pill(label: String, bgColor: String, fgColor: String): TextView {
+        val t = TextView(this)
+        t.text = label
+        t.gravity = Gravity.CENTER
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        t.setTextColor(Color.parseColor(fgColor))
+        t.background = Ui.rounded(bgColor, 22f, this)
+        t.setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
+        t.isClickable = true
+        return t
+    }
+
+    private fun applyInsets(root: LinearLayout) {
+        Ui.onSystemBarInsets(root) { top, bottom ->
+            root.setPadding(0, top, 0, bottom)
+        }
+    }
+
+    private fun onTapCell(i: Int) {
+        if (thinking || game.result != 0 || game.side != 1) return
+
+        if (selected >= 0) {
+            val mv = hints.firstOrNull { it % 90 == i }
+            if (mv != null) {
+                play(mv)
+                return
+            }
+        }
+
+        val p = game.pieceAt(i)
+        if (p > 0) {
+            selected = i
+            hints = game.movesFor(i)
+            refreshBoard()
+            updateStatus()
+        } else {
+            clearSelection()
+            updateStatus()
+        }
+    }
+
+    private fun clearSelection() {
+        selected = -1
+        hints = emptyList()
+        boardView.selected = -1
+        boardView.hints = emptyList()
+        boardView.invalidate()
+    }
+
+    private fun refreshBoard() {
+        boardView.selected = selected
+        boardView.hints = hints
+        boardView.invalidate()
+    }
+
+    private fun play(m: Int) {
+        clearSelection()
+        val over = game.makeMove(m)
+        boardView.invalidate()
+        updateStatus()
+        if (over) return
+        aiTurn()
+    }
+
+    private fun aiTurn() {
+        if (game.result != 0) return
+        thinking = true
+        updateStatus()
+
+        val myToken = ++token
+        val snap = game.board.copyOf()
+        val depth = when (difficulty) {
+            0 -> 2
+            2 -> 4
+            else -> 3
+        }
+        val limit = when (difficulty) {
+            0 -> 300L
+            2 -> 1600L
+            else -> 800L
+        }
+
+        Thread {
+            val mv = Ai.think(snap, -1, depth, limit)
+            runOnUiThread {
+                if (myToken != token) return@runOnUiThread
+                thinking = false
+                if (mv >= 0) {
+                    val over = game.makeMove(mv)
+                    boardView.invalidate()
+                    updateStatus()
+                    if (over) return@runOnUiThread
+                } else {
+                    updateStatus()
+                }
+            }
+        }.start()
+    }
+
+    private fun newGame() {
+        token++
+        thinking = false
+        game.reset()
+        clearSelection()
+        boardView.invalidate()
+        updateStatus()
+    }
+
+    private fun undoMove() {
+        if (thinking) {
+            Toast.makeText(this, "等电脑走完这一步", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (game.history.isEmpty()) {
+            Toast.makeText(this, "还没走过棋", Toast.LENGTH_SHORT).show()
+            return
+        }
+        token++
+        game.undo()
+        if (game.side == -1 && game.history.isNotEmpty()) game.undo()
+        clearSelection()
+        boardView.invalidate()
+        updateStatus()
+    }
+
+    private fun showHint() {
+        if (thinking) {
+            Toast.makeText(this, "电脑正在思考", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (game.result != 0) return
+        if (game.side != 1) return
+
+        thinking = true
+        statusText.text = "正在算建议…"
+        val myToken = ++token
+        val snap = game.board.copyOf()
+
+        Thread {
+            val mv = Ai.think(snap, 1, 3, 700)
+            runOnUiThread {
+                if (myToken != token) return@runOnUiThread
+                thinking = false
+                if (mv >= 0) {
+                    selected = mv / 90
+                    hints = listOf(mv)
+                    refreshBoard()
+                    Toast.makeText(this, "蓝圈是建议的落点", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "没有可走的棋了", Toast.LENGTH_SHORT).show()
+                }
+                updateStatus()
+            }
+        }.start()
+    }
+
+    private fun cycleDifficulty() {
+        difficulty = (difficulty + 1) % 3
+        getSharedPreferences("chess", MODE_PRIVATE).edit()
+            .putInt("difficulty", difficulty).apply()
+        val name = when (difficulty) {
+            0 -> "简单"
+            2 -> "困难"
+            else -> "普通"
+        }
+        diffBtn.text = "难度：$name"
+        Toast.makeText(this, "难度：$name", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun updateStatus() {
+        val t = when {
+            game.result == 1 -> "你赢了 🎉"
+            game.result == -1 -> "你输了，再来一局？"
+            thinking -> "电脑思考中…"
+            game.isCheckedNow() -> "将军！轮到你走"
+            game.side == 1 -> "轮到你走（红方）"
+            else -> "轮到电脑（黑方）"
+        }
+        statusText.text = t
+        statusText.setTextColor(
+            Color.parseColor(if (game.result != 0) "#FF8A65" else muted)
+        )
+    }
+}
