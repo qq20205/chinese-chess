@@ -13,7 +13,14 @@ object P {
     const val PAWN = 7
 }
 
-data class Move(val from: Int, val to: Int, val captured: Int = 0, val piece: Int = 0, val note: String = "")
+data class Move(
+    val from: Int,
+    val to: Int,
+    val captured: Int = 0,
+    val piece: Int = 0,
+    val note: String = "",
+    val check: Boolean = false
+)
 
 class ChessGame {
 
@@ -256,6 +263,49 @@ class ChessGame {
         return hit
     }
 
+    private val VAL = intArrayOf(0, 10000, 200, 200, 400, 900, 450, 100)
+
+    /**
+     * pos 上 side 的子是不是真的危险：被攻击，但吃了不亏才算（有根、对方吃子会被反吃的情况不算）
+     */
+    fun isReallyThreatened(b: IntArray, pos: Int, side: Int): Boolean {
+        val victim = abs(b[pos])
+        if (victim == 0) return false
+        val opp = -side
+        if (!attackedSquares(b, opp)[pos]) return false
+        for (m in pseudoMoves(b, opp)) {
+            if (m % 90 != pos) continue
+            val from = m / 90
+            val att = b[from]
+            val attackerVal = VAL[abs(att)]
+            val cap = b[pos]
+            b[pos] = att
+            b[from] = 0
+            val illegal = isChecked(b, opp)
+            val defended = attackedSquares(b, side)[pos]
+            b[from] = att
+            b[pos] = cap
+            if (illegal) continue
+            if (!defended) return true
+            if (attackerVal < VAL[victim]) return true
+        }
+        return false
+    }
+
+    /** side 一方此前连续将军的步数（用于长将限制） */
+    fun checkStreakFor(side: Int): Int {
+        var n = 0
+        var i = history.size - 1
+        while (i >= 0) {
+            val mv = history[i]
+            val mover = if (mv.piece > 0) 1 else -1
+            if (mover != side || !mv.check) break
+            n++
+            i -= 2
+        }
+        return n
+    }
+
     /** 这批走法里，哪些落点走完后会立刻处在对方攻击范围内 */
     fun riskyTargets(b: IntArray, moves: List<Int>, side: Int): BooleanArray {
         val out = BooleanArray(90)
@@ -266,8 +316,7 @@ class ChessGame {
             val cap = b[to]
             b[to] = p
             b[from] = 0
-            val attacked = attackedSquares(b, -side)
-            if (attacked[to]) out[to] = true
+            if (isReallyThreatened(b, to, side)) out[to] = true
             b[from] = p
             b[to] = cap
         }
@@ -324,8 +373,8 @@ class ChessGame {
         val note = notationFor(board, from, to, mover)
         board[to] = mover
         board[from] = 0
-        history.add(Move(from, to, cap, mover, note))
         side = -side
+        history.add(Move(from, to, cap, mover, note, isChecked(board, side))
 
         val oppKing = findKing(board, side)
         if (oppKing < 0) {

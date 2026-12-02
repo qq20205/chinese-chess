@@ -128,7 +128,7 @@ class MainActivity : Activity() {
         val row = LinearLayout(this)
         row.setPadding(dp(16f), dp(4f), dp(16f), 0)
         val t = TextView(this)
-        t.text = "红圈 = 我的子可能被吃   绿圈 = 对方的子我能吃   红点 = 这一步落地会被吃"
+        t.text = "红圈 = 我的子可能被吃   绿圈 = 对方的子我能吃   红点 = 这一步落地会被吃（有根的子和保护好的不算）"
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
         t.setTextColor(Color.parseColor(muted))
         t.setTextColor(Color.parseColor("#B0A79B"))
@@ -228,12 +228,11 @@ class MainActivity : Activity() {
 
     private fun recomputeDanger() {
         val g = ChessGame()
-        val attackedByOpp = g.attackedSquares(game.board, -1)
-        val attackedByMe = g.attackedSquares(game.board, 1)
         for (i in 0 until 90) {
             val v = game.board[i]
-            mineDanger[i] = v > 0 && attackedByOpp[i]
-            theirDanger[i] = v < 0 && attackedByMe[i]
+            // 有根的子（吃了会被反吃、换子不亏）不算危险
+            mineDanger[i] = v > 0 && g.isReallyThreatened(game.board, i, 1)
+            theirDanger[i] = v < 0 && g.isReallyThreatened(game.board, i, -1)
         }
         boardView.mineDanger = mineDanger
         boardView.theirDanger = theirDanger
@@ -357,7 +356,8 @@ class MainActivity : Activity() {
         }
 
         Thread {
-            val mv = Ai.think(snap, -1, depth, limit)
+            val streak = game.checkStreakFor(-1)
+            val mv = Ai.think(snap, -1, depth, limit, streak)
             runOnUiThread {
                 if (myToken != token) return@runOnUiThread
                 thinking = false
@@ -418,7 +418,7 @@ class MainActivity : Activity() {
         val snap = game.board.copyOf()
 
         Thread {
-            val mv = Ai.think(snap, 1, 3, 700)
+            val mv = Ai.think(snap, 1, 3, 700, game.checkStreakFor(1))
             runOnUiThread {
                 if (myToken != token) return@runOnUiThread
                 thinking = false

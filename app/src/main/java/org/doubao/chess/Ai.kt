@@ -18,14 +18,26 @@ object Ai {
      * @param board 棋盘快照（会被修改，调用方传拷贝）
      * @return 走法编码 from*90+to，无棋可走返回 -1
      */
-    fun think(board: IntArray, side: Int, maxDepth: Int, timeMs: Long): Int {
+    fun think(board: IntArray, side: Int, maxDepth: Int, timeMs: Long, checkStreak: Int = 0): Int {
         nodes = 0
         aborted = false
         deadline = System.currentTimeMillis() + timeMs
 
         var best = -1
-        val root = G.legalMoves(board, side)
+        var root = G.legalMoves(board, side)
         if (root.isEmpty()) return -1
+
+        // 长将限制：已经连着将了好几手，就不再靠继续将军拖着
+        if (checkStreak >= 3) {
+            val calm = ArrayList<Int>()
+            for (m in root) {
+                val cap = G.applyMove(board, m)
+                val gives = G.isChecked(board, -side)
+                G.undoApply(board, m, cap)
+                if (!gives) calm.add(m)
+            }
+            if (calm.isNotEmpty()) root = calm
+        }
 
         for (depth in 1..maxDepth) {
             val r = rootSearch(board, side, depth)
