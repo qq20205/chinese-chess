@@ -264,11 +264,25 @@ class MainActivity : Activity() {
 
     private fun play(m: Int) {
         clearSelection()
+        val from = m / 90
+        val to = m % 90
+        val piece = game.board[from]
+        val captured = game.board[to]
         val over = game.makeMove(m)
+        hideDangerForAnim()
+        boardView.animateMove(from, to, piece, captured) {
+            afterMove()
+            if (!over) aiTurn()
+        }
+    }
+
+    /** 动画期间先不用旧局面的危险标记，落子后再重算 */
+    private fun hideDangerForAnim() {
+        mineDanger.fill(false)
+        theirDanger.fill(false)
+        boardView.mineDanger = mineDanger
+        boardView.theirDanger = theirDanger
         boardView.invalidate()
-        afterMove()
-        if (over) return
-        aiTurn()
     }
 
     private fun afterMove() {
@@ -362,10 +376,15 @@ class MainActivity : Activity() {
                 if (myToken != token) return@runOnUiThread
                 thinking = false
                 if (mv >= 0) {
+                    val from = mv / 90
+                    val to = mv % 90
+                    val piece = game.board[from]
+                    val captured = game.board[to]
                     val over = game.makeMove(mv)
-                    boardView.invalidate()
-                    afterMove()
-                    if (over) return@runOnUiThread
+                    hideDangerForAnim()
+                    boardView.animateMove(from, to, piece, captured) {
+                        afterMove()
+                    }
                 } else {
                     updateStatus()
                 }
@@ -374,6 +393,7 @@ class MainActivity : Activity() {
     }
 
     private fun newGame() {
+        boardView.cancelMoveAnim()
         token++
         thinking = false
         game.reset()
@@ -385,6 +405,7 @@ class MainActivity : Activity() {
     }
 
     private fun undoMove() {
+        boardView.cancelMoveAnim()
         if (thinking) {
             Toast.makeText(this, "等电脑走完这一步", Toast.LENGTH_SHORT).show()
             return

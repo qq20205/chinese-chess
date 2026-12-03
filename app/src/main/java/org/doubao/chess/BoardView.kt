@@ -1,5 +1,8 @@
 package org.doubao.chess
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -8,8 +11,10 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.MotionEvent
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.View
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.min
@@ -27,6 +32,58 @@ class BoardView @JvmOverloads constructor(
     var theirDanger: BooleanArray = BooleanArray(90)
     var risky: BooleanArray = BooleanArray(90)
     var onTap: ((Int) -> Unit)? = null
+
+    // 走子动画
+    private var animator: ValueAnimator? = null
+    private val animating: Boolean get() = animator != null
+    private var aFrom = -1
+    private var aTo = -1
+    private var aPiece = 0
+    private var aCaptured = 0
+    private var aP = 0f
+    private var aDone: (() -> Unit)? = null
+
+    /** 棋子从 from 滑到 to；captured 是被吃掉的子（0 表示没吃） */
+    fun animateMove(from: Int, to: Int, piece: Int, captured: Int, done: (() -> Unit)? = null) {
+        animator?.cancel()
+        aFrom = from
+        aTo = to
+        aPiece = piece
+        aCaptured = captured
+        aP = 0f
+        aDone = done
+        val va = ValueAnimator.ofFloat(0f, 1f)
+        va.duration = 240
+        va.interpolator = AccelerateDecelerateInterpolator()
+        va.addUpdateListener {
+            aP = it.animatedValue as Float
+            invalidate()
+        }
+        va.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                animator = null
+                aFrom = -1
+                aTo = -1
+                aP = 0f
+                invalidate()
+                val cb = aDone
+                aDone = null
+                cb?.invoke()
+            }
+        })
+        animator = va
+        va.start()
+    }
+
+    /** 撤销/重开时调用：不触发动画结束回调 */
+    fun cancelMoveAnim() {
+        aDone = null
+        animator?.cancel()
+        animator = null
+        aFrom = -1
+        aTo = -1
+        invalidate()
+    }
 
     private var cellPx = 0f
     private var ox = 0f
@@ -198,8 +255,10 @@ class BoardView @JvmOverloads constructor(
         // 威胁标记：红圈＝我的子可能被吃；绿圈＝对方的子我能吃
         myDangerRing.strokeWidth = maxOf(2f, cellPx * 0.03f)
         theirDangerRing.strokeWidth = maxOf(2f, cellPx * 0.03f)
+        val anim = animating
         for (i in 0 until 90) {
             if (g.pieceAt(i) == 0) continue
+            if (anim && (i == aFrom || i == aTo)) continue
             val cx = px(i % 9)
             val cy = py(i / 9)
             if (mineDanger[i]) canvas.drawCircle(cx, cy, cellPx * 0.5f, myDangerRing)
@@ -208,15 +267,43 @@ class BoardView @JvmOverloads constructor(
 
         // 最后一步：起点圈 + 箭头 + 终点实心点
         val lm = g.lastMove()
-        if (lm != null) {
+        if (lm != null && !anim) {
             lastMoveArrow(canvas, lm.from, lm.to)
         }
 
-        // 棋子
+        // 棋子（动画中的起点/终点先不画）
         for (i in 0 until 90) {
             val v = g.pieceAt(i)
             if (v == 0) continue
+            if (anim && (i == aFrom || i == aTo)) continue
             drawPiece(canvas, i % 9, i / 9, v)
+        }
+
+        // 走子动画：先画被吃子的淡出，再画飞行中的棋子
+        if (anim && aFrom >= 0) {
+            val fx = px(aFrom % 9)
+            val fy = py(aFrom / 9)
+            val tx = px(aTo % 9)
+            val ty = py(aTo / 9)
+
+            if (aCaptured != 0) {
+                val shrink = 1f - 0.35f * aP
+                val alpha = (255 * (1f - aP)).roundToInt().coerceIn(0, 255)
+                drawPieceFaded(canvas, tx, ty, aCaptured, shrink, alpha)
+            }
+
+            // 起点残影，防止棋子"凭空飞走"
+            fromRing.alpha = (110 * (1f - aP)).roundToInt().coerceIn(0, 255)
+            fromRing.strokeWidth = maxOf(2f, cellPx * 0.03f)
+            canvas.drawCircle(fx, fy, cellPx * 0.42f, fromRing)
+            fromRing.alpha = 255
+
+            val cx = fx + (tx - fx) * aP
+            val cy = fy + (ty - fy) * aP
+            // 中段略微抬起并放大，像被拿起来挪过去
+            val lift = sin(aP * Math.PI.toFloat()) * cellPx * 0.10f
+            val scale = 1f + 0.06f * sin(aP * Math.PI.toFloat())
+            drawPieceFaded(canvas, cx, cy - lift, aPiece, scale, 255)
         }
 
         // 选中
@@ -311,7 +398,34 @@ class BoardView @JvmOverloads constructor(
         canvas.drawText(name, cx, base, p)
     }
 
+    private fun drawPieceFaded(canvas: Canvas, cx: Float, cy: Float, v: Int, scale: Float, alpha: Int) {
+        val r = cellPx * 0.44f * scale
+        shadowPaint.alpha = (0x33.toFloat() * alpha / 255f).roundToInt()
+        pieceBg.alpha = alpha
+        pieceRim.alpha = alpha
+
+        canvas.drawCircle(cx + r * 0.07f, cy + r * 0.07f, r, shadowPaint)
+        canvas.drawCircle(cx, cy, r, pieceBg)
+
+        pieceRim.strokeWidth = maxOf(1.5f, cellPx * 0.035f)
+        canvas.drawCircle(cx, cy, r - pieceRim.strokeWidth / 2f, pieceRim)
+        canvas.drawCircle(cx, cy, r * 0.82f, pieceRim)
+
+        val t = abs(v)
+        val name = if (v > 0) namesRed[t] else namesBlack[t]
+        val p = if (v > 0) redPaint else blackPaint
+        p.alpha = alpha
+        val base = cy - (p.descent() + p.ascent()) / 2f * scale - (1f - scale) * cellPx * 0.4f
+        canvas.drawText(name, cx, base, p)
+
+        shadowPaint.alpha = 255
+        pieceBg.alpha = 255
+        pieceRim.alpha = 255
+        p.alpha = 255
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (animating) return true
         if (e.action == MotionEvent.ACTION_DOWN) {
             if (cellPx <= 0f) return false
             val gx = ((e.x - ox) / cellPx)
